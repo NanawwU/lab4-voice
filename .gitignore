@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+models/
+static/audio/temp.wav
+*.log
+.DS_Store

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Chat · 语音大模型交互</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=8">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body data-role="{{ default_role }}">
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="header-left">
+                <div class="avatar-wrap" id="avatarWrap">
+                    <svg class="avatar-svg" viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg" id="avatarSvg">
+                        <circle class="avatar-head" cx="40" cy="42" r="26" fill="none" stroke-width="2.2"/>
+                        <circle class="eye" cx="32" cy="40" r="2.2" fill="currentColor"/>
+                        <circle class="eye" cx="48" cy="40" r="2.2" fill="currentColor"/>
+                        <path class="mouth" d="M33 50 Q40 56 47 50" fill="none" stroke-width="2" stroke-linecap="round"/>
+                        <g class="deco deco-flower" fill="none" stroke-width="1.8" stroke-linecap="round">
+                            <circle cx="40" cy="10" r="3.5"/><line x1="40" y1="13.5" x2="40" y2="20"/>
+                            <ellipse cx="36" cy="17" rx="3" ry="1.5" transform="rotate(-30 36 17)"/>
+                            <ellipse cx="44" cy="17" rx="3" ry="1.5" transform="rotate(30 44 17)"/>
+                        </g>
+                        <g class="deco deco-bowtie" fill="none" stroke-width="1.8" stroke-linejoin="round">
+                            <path d="M32 70 L26 66 L26 74 Z"/><path d="M48 70 L54 66 L54 74 Z"/>
+                            <rect x="38" y="66" width="4" height="8" rx="1"/>
+                        </g>
+                        <g class="deco deco-kidhat" fill="none" stroke-width="1.8" stroke-linecap="round">
+                            <path d="M22 22 Q40 6 58 22 L58 26 L22 26 Z"/>
+                            <line x1="22" y1="26" x2="22" y2="34"/><line x1="58" y1="26" x2="58" y2="34"/>
+                            <circle cx="40" cy="16" r="2"/>
+                        </g>
+                        <g class="deco deco-leaf" fill="none" stroke-width="1.8" stroke-linecap="round">
+                            <path d="M56 18 Q62 14 64 22 Q58 24 56 18 Z"/><line x1="57" y1="19" x2="62" y2="22"/>
+                        </g>
+                    </svg>
+                    <svg class="avatar-svg speaking-overlay" viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg">
+                        <ellipse class="mouth-open" cx="40" cy="51" rx="4" ry="3" fill="currentColor"/>
+                    </svg>
+                </div>
+                <div class="header-text">
+                    <h1>Voice Chat</h1>
+                    <span class="subtitle" id="statusHint">点击下方麦克风说话</span>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="role-selector">
+                    <select id="roleSelect">
+                        {% for rid, cfg in roles.items() %}
+                        <option value="{{ rid }}">{{ cfg.name }}（{{ cfg.desc }}）</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button class="preview-btn-small" id="previewBtn" title="试听当前角色音色">🔊 试听</button>
+                <div class="connection" id="connectionStatus">
+                    <span class="status-dot"></span>
+                    <span class="status-text">连接中</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- 延伸实验：角色选择卡片栏 -->
+        <div class="role-bar" id="roleBar">
+            {% for rid, cfg in roles.items() %}
+            <button class="role-chip" data-role="{{ rid }}" data-theme="{{ cfg.theme }}">
+                <span class="role-avatar">{{ cfg.avatar }}</span>
+                <span class="role-info">
+                    <span class="role-name">{{ cfg.name }}</span>
+                    <span class="role-desc">{{ cfg.desc }}</span>
+                </span>
+            </button>
+            {% endfor %}
+        </div>
+
+        <!-- Chat Area -->
+        <div class="chat-area" id="chatArea">
+            <div class="landing" id="landing">
+                <div class="landing-wrap">
+                    <svg class="landing-svg" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" id="landingSvg">
+                        <circle class="avatar-head" cx="60" cy="62" r="36" fill="none" stroke-width="2.6"/>
+                        <circle class="eye" cx="48" cy="58" r="2.8" fill="currentColor"/>
+                        <circle class="eye" cx="72" cy="58" r="2.8" fill="currentColor"/>
+                        <path class="mouth" d="M49 72 Q60 80 71 72" fill="none" stroke-width="2.2" stroke-linecap="round"/>
+                        <!-- 4 种角色装饰，CSS 按 body.role-xxx 控制显隐 -->
+                        <g class="deco deco-flower" fill="none" stroke-width="2" stroke-linecap="round" stroke="currentColor">
+                            <circle cx="60" cy="18" r="5"/>
+                            <line x1="60" y1="23" x2="60" y2="30"/>
+                            <ellipse cx="55" cy="26" rx="5" ry="2.5" transform="rotate(-30 55 26)"/>
+                            <ellipse cx="65" cy="26" rx="5" ry="2.5" transform="rotate(30 65 26)"/>
+                        </g>
+                        <g class="deco deco-bowtie" fill="none" stroke-width="2" stroke-linejoin="round" stroke="currentColor">
+                            <path d="M50 100 L40 94 L40 106 Z"/>
+                            <path d="M70 100 L80 94 L80 106 Z"/>
+                            <rect x="56" y="94" width="8" height="12" rx="1.5"/>
+                        </g>
+                        <g class="deco deco-kidhat" fill="none" stroke-width="2" stroke-linecap="round" stroke="currentColor">
+                            <path d="M34 38 Q60 14 86 38 L86 44 L34 44 Z"/>
+                            <line x1="34" y1="44" x2="34" y2="54"/>
+                            <line x1="86" y1="44" x2="86" y2="54"/>
+                            <circle cx="60" cy="26" r="3"/>
+                        </g>
+                        <g class="deco deco-leaf" fill="none" stroke-width="2" stroke-linecap="round" stroke="currentColor">
+                            <path d="M84 28 Q94 22 96 34 Q88 36 84 28 Z"/>
+                            <line x1="86" y1="30" x2="94" y2="34"/>
+                        </g>
+                    </svg>
+                </div>
+                <h2>你好，我是 Voice Chat</h2>
+                <p class="landing-hint">点击下方麦克风开始说话</p>
+                <div class="quick-actions">
+                    <button class="chip" data-text="你好，你是谁？">你好，你是谁？</button>
+                    <button class="chip" data-text="用一句话介绍自己">用一句话介绍自己</button>
+                    <button class="chip" data-text="今天天气怎么样？">今天天气怎么样？</button>
+                </div>
+            </div>
+
+            <div class="messages" id="messages"></div>
+
+            <div class="thinking" id="thinking" style="display:none;">
+                <div class="dots"><span></span><span></span><span></span></div>
+                <div class="thinking-text" id="thinkingText">AI 思考中...</div>
+                <div class="thinking-timer" id="thinkingTimer">0.0s</div>
+            </div>
+        </div>
+
+        <!-- Bottom Bar：麦克风升为主按钮，大尺寸 + 呼吸光圈 -->
+        <div class="bottom-bar">
+            <div class="voice-btn-wrap">
+                <div class="voice-btn-ring"></div>
+                <div class="voice-btn-ring ring2"></div>
+                <button id="voiceBtn" class="voice-btn" title="点击说话">
+                    <i class="fas fa-microphone"></i>
+                    <span class="voice-btn-label">点击说话</span>
+                </button>
+                <div class="recording-timer" id="recordingTimer"></div>
+            </div>
+
+            <div class="input-wrap">
+                <input type="text" id="textInput" placeholder="或者输入文字按 Enter..." autocomplete="off">
+                <button id="sendBtn" class="send-btn" title="发送">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- 工具条：模型选择 + TTS 调节 + 清空 -->
+        <div class="tts-controls">
+            <label>模型
+                <select id="modelSelect">
+                    <option value="qwen3.5-2b">Qwen3.5-2B</option>
+                    <option value="qwen3.5-0.8b">0.8B（更小更快）</option>
+                </select>
+            </label>
+            <label>语速 <input type="range" id="rateControl" min="-50" max="50" step="10" value="0"><span id="rateVal">0</span>%</label>
+            <label>音量 <input type="range" id="volumeControl" min="50" max="150" step="10" value="100"><span id="volumeVal">100</span>%</label>
+            <button class="clear-btn" id="testAudioBtn" title="测试浏览器音频">🔊 测试</button>
+            <button class="clear-btn" id="clearBtn">清空聊天</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.socket.io/4.5.1/socket.io.min.js"></script>
+    <script>
+        // 延伸实验：后端传入的角色表，前端用来渲染角色卡片
+        window.ROLES = {{ roles | tojson }};
+        window.DEFAULT_ROLE = "{{ default_role }}";
+    </script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=30"></script>
+</body>
+</html>

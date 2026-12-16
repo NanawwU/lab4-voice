@@ -1,0 +1,11 @@
+Flask==2.3.3
+Flask-SocketIO==5.3.6
+python-socketio==5.8.0
+simple-websocket==1.0.0
+requests==2.31.0 # 调用 llama-server 的 OpenAI 兼容 API
+SpeechRecognition==3.10.0 # 语音识别
+pydub==0.25.1 # 音频处理
+edge-tts>=7.4.2 # 文本转语音（v7+ 修复了微软 2024 年底的验证逻辑变更，v6.x 全部返回 403）
+python-dotenv==1.0.0 # 环境变量加载
+vosk==0.3.44 # 离线语音识别（可选，课堂无外网可用）
+webrtcvad==2.0.10 # 可选：语音活动检测（步骤 7 扩展用）
