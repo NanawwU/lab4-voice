@@ -141,9 +141,8 @@ function sendText() {
 
 /* ========== Voice Flow（前端 Web Speech API 识别 → 后端 LLM+TTS）========== */
 // 用 Chrome 自带 Web Speech API 做识别，精度远好于后端 Vosk small
-let _speechRecognition = null;
 let _speechFinalText = '';
-let _speechLastInterim = ''; // 兜底：防止 stop 太快丢最后几个字
+let _speechLastInterim = '';
 
 voiceBtn.addEventListener('click', () => {
     // 🔑 AI 正在说话 → 立刻停掉，然后直接进入录音
@@ -154,6 +153,16 @@ voiceBtn.addEventListener('click', () => {
     isRecording ? stopRecording() : startRecording();
 });
 
+/* ========== 语音识别：Chrome Web Speech API 原生 ==========
+   核心原则：
+   - 只在用户手动点按钮时 start / stop，不靠 Chrome 自动分段
+   - stop 后让 Chrome 自然走 finalize 流程（最后一次 onresult → onend）
+   - 加 2 秒超时兜底，防止 Chrome onend 延迟太久
+*/
+let _activeRecognition = null;   // 当前活跃的 SR 对象
+let _speechFinalized = false;    // 防止 finalize 触发两次
+let _bubbleEl = null;            // 当前录音气泡 DOM 引用（可靠）
+
 function startRecording() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
@@ -161,38 +170,49 @@ function startRecording() {
         return;
     }
 
+    // 状态清零
     _speechFinalText = '';
-    _speechRecognition = new SR();
-    _speechRecognition.lang = 'zh-CN';
-    _speechRecognition.continuous = true;
-    _speechRecognition.interimResults = true;
+    _speechLastInterim = '';
+    _speechFinalized = false;
 
+    // 创建 SR 对象
+    const rec = new SR();
+    rec.lang = 'zh-CN';
+    rec.continuous = true;
+    rec.interimResults = true;
+    _activeRecognition = rec;
+
+    // UI 状态
     isRecording = true;
     voiceBtnLabel.textContent = '点击停止';
     statusHint.textContent = '正在录音...（点击停止）';
     hideLanding();
     addMsg('user', '🎤 正在录音...');
 
+    // 计时
     let sec = 0;
     recordingTimer.textContent = '0秒';
     const timer = setInterval(() => {
         sec++; recordingTimer.textContent = `${sec}秒`;
     }, 1000);
-    _speechRecognition._myTimer = timer;
+    rec._myTimer = timer;
 
-    // 找到刚才 addMsg 的气泡，实时写识别结果
+    // 拿到刚才创建的气泡引用（存下来，不靠反复 querySelector）
     const msgs = messagesEl.querySelectorAll('.msg.user');
-    const lastUser = msgs[msgs.length - 1];
-    const body = lastUser?.querySelector('.msg-body');
+    _bubbleEl = msgs[msgs.length - 1];
 
-    _speechRecognition.onresult = (ev) => {
+    // 实时识别 → 更新气泡字幕
+    rec.onresult = (ev) => {
         let interim = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
             const r = ev.results[i];
             if (r.isFinal) _speechFinalText += r[0].transcript;
             else interim += r[0].transcript;
         }
-        _speechLastInterim = interim; // 暂存最新 interim 做兜底
+        _speechLastInterim = interim;
+
+        // 更新气泡
+        const body = _bubbleEl?.querySelector('.msg-body');
         if (body) {
             let html = '';
             if (_speechFinalText) html += `<span>${_speechFinalText}</span>`;
@@ -201,24 +221,31 @@ function startRecording() {
         }
     };
 
-    _speechRecognition.onerror = (ev) => {
-        console.warn('[SpeechRecognition] error:', ev.error);
+    rec.onerror = (ev) => {
+        console.warn('[SR] error:', ev.error);
         if (ev.error === 'not-allowed') alert('请允许麦克风权限');
     };
 
-    // 用户停顿太久会自动停止 → 如果还在录音就重启
-    _speechRecognition.onend = () => {
-        if (isRecording && _speechRecognition) {
-            try { _speechRecognition.start(); } catch(_) {}
+    // Chrome stop() 之后自然触发 onend → 在这里 finalize
+    // 不再自动重启（之前那个重启逻辑是罪魁祸首）
+    rec.onend = () => {
+        if (isRecording) {
+            // Chrome 自动触发的 onend（用户停顿太久），我们不自动重启
+            // 让用户自己决定继续还是停止
+            // 但如果已经 finalize 过了就不要再处理
+            return;
         }
+        // 用户点了停止，等 Chrome 把 final 收完后 finalize
+        if (!_speechFinalized) _finalizeSpeech();
     };
 
     try {
-        _speechRecognition.start();
+        rec.start();
     } catch(err) {
         alert('启动录音失败: ' + err.message);
         isRecording = false;
         if (timer) clearInterval(timer);
+        _activeRecognition = null;
     }
 }
 
@@ -227,36 +254,50 @@ function stopRecording() {
     voiceBtnLabel.textContent = '处理中...';
     statusHint.textContent = 'AI 思考中...';
 
-    const timer = _speechRecognition?._myTimer;
+    // 停计时器
+    const timer = _activeRecognition?._myTimer;
     if (timer) { clearInterval(timer); recordingTimer.textContent = ''; }
 
-    // 立刻 stop 并清空，不等 onend（Chrome onend 可能要等 2-3 秒静音！）
-    try { _speechRecognition?.stop(); } catch(_) {}
-    _speechRecognition = null;
+    // 让 Chrome 自然停止，不要立即清空对象
+    // Chrome stop() 是异步的：stop → 最后一次 onresult（interim→final）→ onend
+    try { _activeRecognition?.stop(); } catch(_) {}
 
-    // 直接发已经收集到的 final 文本
-    _sendSpeechResult();
+    // 兜底：如果 Chrome 2 秒内还没触发 onend（极端情况），我们强制 finalize
+    setTimeout(() => {
+        if (!_speechFinalized) _finalizeSpeech();
+    }, 2000);
 }
 
-function _sendSpeechResult() {
-    // final 文本 + 兜底 interim（防止 stop 太快丢最后几个字）
-    const text = (_speechFinalText + _speechLastInterim).trim();
+function _finalizeSpeech() {
+    if (_speechFinalized) return;
+    _speechFinalized = true;
+
+    // 清理引用
+    _activeRecognition = null;
+
+    // 组合最终文本：
+    // 优先用 final（Chrome 确认过的），如果 final 为空就用最后一次 interim
+    let text = (_speechFinalText || '') + (_speechLastInterim || '');
+    text = text.trim();
+
+    // 清空状态
     _speechFinalText = '';
     _speechLastInterim = '';
+
     if (!text) {
         alert('没听清你说了什么，请再说一次');
         voiceBtnLabel.textContent = '点击说话';
         statusHint.textContent = '点击麦克风开始说话';
+        _bubbleEl = null;
         return;
     }
 
-    // 把用户气泡里的临时字幕换成最终识别文本
-    const msgs = messagesEl.querySelectorAll('.msg.user');
-    const lastUser = msgs[msgs.length - 1];
-    const body = lastUser?.querySelector('.msg-body');
+    // 把气泡里的临时字幕换成最终识别文本
+    const body = _bubbleEl?.querySelector('.msg-body');
     if (body) body.textContent = text;
+    _bubbleEl = null;
 
-    // 直接发 text_message 给后端，跳过后端 ASR
+    // 发送给后端
     thinkingText.textContent = 'AI 思考中...';
     thinkingEl.style.display = 'flex';
     socket.emit('text_message', {
@@ -369,7 +410,7 @@ function bindControls() {
     if (volumeControl) volumeControl.addEventListener('input', () => volumeVal.textContent = volumeControl.value);
     if (clearBtn) clearBtn.addEventListener('click', () => {
         if (_currentPlayingAudio) _currentPlayingAudio.pause();
-        if (isRecording) { isRecording = false; try { _speechRecognition?.stop(); } catch(_) {} }
+        if (isRecording) { isRecording = false; try { _activeRecognition?.stop(); } catch(_) {} }
         messagesEl.innerHTML = '';
         hideLanding(); hideThinking();
         localStorage.removeItem('chatHistory');
