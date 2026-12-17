@@ -91,6 +91,10 @@ def detect_emotion(text):
     return "neutral"
 
 
+# 情绪强度排序（越前越强，冲突时用用户的情绪优先）
+_EMOTION_STRENGTH = {"angry": 4, "sad": 3, "surprised": 2, "happy": 1, "neutral": 0}
+
+
 def get_role(role_id):
     return ROLES.get(role_id or DEFAULT_ROLE, ROLES[DEFAULT_ROLE])
 
@@ -100,10 +104,24 @@ def normalize_role(role_id):
     return role_id if role_id in ROLES else DEFAULT_ROLE
 
 
-def build_voice_params(role_id, text):
-    """角色基准韵律 + 情绪增量，返回 (voice, rate, pitch, volume, emotion)。"""
+def build_voice_params(role_id, user_text, ai_text):
+    """角色基准韵律 + 情绪增量，返回 (voice, rate, pitch, volume, emotion)。
+
+    同时检测用户输入和 AI 回复的情绪：
+    - 用户表达了情绪 → 用用户的（因为真正有情绪的是用户）
+    - 用户 neutral → 看 AI 回复的
+    - 都 neutral → 基准韵律不变
+    """
+    user_emo = detect_emotion(user_text)
+    ai_emo = detect_emotion(ai_text)
+
+    # 用户情绪优先级更高；如果用户 neutral，用 AI 的
+    if user_emo != "neutral":
+        emotion_key = user_emo
+    else:
+        emotion_key = ai_emo
+
     role = get_role(role_id)
-    emotion_key = detect_emotion(text)
     emo = EMOTIONS[emotion_key]
     return (
         role["edge_voice"],

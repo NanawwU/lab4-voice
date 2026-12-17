@@ -277,7 +277,8 @@ def reply(user_text, role_id, client_rate=0, client_volume=100):
     ai_text, llm_ms = llm_client.chat(user_text, role=role_id)
 
     # 2. 角色基准韵律 + 情绪增量 → 最终 TTS 参数
-    voice, rate, pitch, volume, emotion_key = build_voice_params(role_id, ai_text)
+    #    同时检测用户输入和 AI 回复的情绪，用户表达了情绪优先用用户的
+    voice, rate, pitch, volume, emotion_key = build_voice_params(role_id, user_text, ai_text)
     # 前端滑块传入的 rate/volume 作为额外叠加（可选微调）
     rate += client_rate
 
