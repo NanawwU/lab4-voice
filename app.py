@@ -397,7 +397,7 @@ def handle_preview(data):
     role_id = normalize_role(data.get('role'))
     role_cfg = get_role(role_id)
     preview_text = f"你好，我是{role_cfg['name']}，很高兴认识你。"
-    voice, rate, pitch, volume, _ = build_voice_params(role_id, preview_text)
+    voice, rate, pitch, volume, _ = build_voice_params(role_id, preview_text, preview_text)
     audio_b64, mime, _ = tts_service.generate_audio(
         preview_text, voice=voice, rate=rate, pitch=pitch, volume=volume)
     print(f"🔊 [preview] {role_cfg['name']} 试听 | rate={rate:+d}% pitch={pitch:+d}Hz")
